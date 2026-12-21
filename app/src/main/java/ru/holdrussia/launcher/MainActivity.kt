@@ -241,7 +241,7 @@ private fun HoldRussiaApp() {
                                         Text("СЕРВЕР ДОСТУПЕН", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(Modifier.height(6.dp))
-                                    Text("\${chosen.online} / \${chosen.capacity} игроков онлайн", color = Muted, fontSize = 12.sp)
+                                    Text("${chosen.online} / ${chosen.capacity} игроков онлайн", color = Muted, fontSize = 12.sp)
                                     Spacer(Modifier.height(24.dp))
                                     PrimaryButton("ПОДКЛЮЧИТЬСЯ", Icons.Default.PlayArrow) {
                                         if (nickname.matches(Regex("[A-Za-z0-9]+_[A-Za-z0-9]+"))) showNotice = true
@@ -400,7 +400,7 @@ private fun ServerCard(server: GameServer, selected: Boolean, onClick: () -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF70C990)))
                 Spacer(Modifier.width(6.dp))
-                Text("\${server.online} / \${server.capacity} игроков", color = Muted, fontSize = 9.sp)
+                Text("${server.online} / ${server.capacity} игроков", color = Muted, fontSize = 9.sp)
             }
         }
         if (selected) Icon(Icons.Default.Check, null, tint = AccentLight, modifier = Modifier.size(20.dp))
