@@ -118,6 +118,9 @@ private fun HoldRussiaApp() {
         } finally {
             isLoadingServers = false
         }
+    }
+
+    LaunchedEffect(Unit) {
         delay(180)
         introAlpha.animateTo(1f, tween(850))
         introScale.animateTo(1f, tween(850))
