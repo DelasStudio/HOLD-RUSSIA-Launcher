@@ -53,13 +53,7 @@ private val AccentLight = Color(0xFFE0787C)
 private val Muted = Color(0xFF9A9DA7)
 private val White = Color(0xFFF5F5F6)
 
-private data class GameServer(val id: Int, val title: String, val online: Int, val capacity: Int, val tag: String)
-
-private val testServers = listOf(
-    GameServer(1, "HOLD RUSSIA | 1", 428, 1000, "ОСНОВНОЙ"),
-    GameServer(2, "HOLD RUSSIA | 2", 216, 1000, "ДОПОЛНИТЕЛЬНЫЙ"),
-    GameServer(3, "HOLD RUSSIA | 3", 87, 1000, "НОВЫЙ")
-)
+private data class GameServer(val id: Int, val title: String, val online: Int, val capacity: Int, val tag: String, val isOnline: Boolean)
 
 class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
@@ -81,6 +75,12 @@ private fun HoldRussiaApp() {
     val prefs = remember { context.getSharedPreferences("launcher_prefs", 0) }
     var nickname by remember { mutableStateOf(prefs.getString("nickname", "") ?: "") }
     var selectedServer by remember { mutableIntStateOf(prefs.getInt("server_id", 1)) }
+    var servers by remember { mutableStateOf<List<GameServer>>(emptyList()) }
+    var isLoadingServers by remember { mutableStateOf(true) }
+    var serverLoadError by remember { mutableStateOf("") }
+    var appVersion by remember { mutableStateOf("…") }
+    var maintenanceMode by remember { mutableStateOf(false) }
+    var apiMessage by remember { mutableStateOf("") }
     var screen by remember { mutableStateOf("home") }
     var showSettings by remember { mutableStateOf(false) }
     var showNotice by remember { mutableStateOf(false) }
@@ -93,6 +93,31 @@ private fun HoldRussiaApp() {
     val introScale = remember { Animatable(0.94f) }
 
     LaunchedEffect(Unit) {
+        try {
+            val config = LauncherApi.getConfig()
+            appVersion = config.latestVersion
+            maintenanceMode = config.maintenance
+            apiMessage = config.message
+            val remoteServers = LauncherApi.getServers()
+            servers = remoteServers.mapIndexed { index, server ->
+                GameServer(
+                    id = server.id.substringAfterLast("-").toIntOrNull() ?: index + 1,
+                    title = server.name,
+                    online = server.online,
+                    capacity = server.capacity,
+                    tag = if (server.status.equals("online", true)) "ОНЛАЙН" else "ОФЛАЙН",
+                    isOnline = server.status.equals("online", true)
+                )
+            }
+            if (servers.none { it.id == selectedServer }) {
+                servers.firstOrNull()?.let { selectedServer = it.id }
+            }
+            if (maintenanceMode) serverLoadError = apiMessage.ifBlank { "Сейчас ведутся технические работы" }
+        } catch (error: Exception) {
+            serverLoadError = error.message ?: "Не удалось связаться с тестовым API"
+        } finally {
+            isLoadingServers = false
+        }
         delay(180)
         introAlpha.animateTo(1f, tween(850))
         introScale.animateTo(1f, tween(850))
@@ -162,7 +187,7 @@ private fun HoldRussiaApp() {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF70C990)))
                                         Spacer(Modifier.width(8.dp))
-                                        Text("ЛАУНЧЕР • ТЕСТОВАЯ ВЕРСИЯ 0.2.0", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                                        Text("ЛАУНЧЕР • ТЕСТОВАЯ ВЕРСИЯ $appVersion", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
                                     }
                                 }
                                 Column(
@@ -217,7 +242,7 @@ private fun HoldRussiaApp() {
                                     SearchField(search) { search = it }
                                     Spacer(Modifier.height(10.dp))
                                     LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
-                                        items(testServers.filter { it.title.contains(search, true) || it.tag.contains(search, true) }) { server ->
+                                        items(servers.filter { it.title.contains(search, true) || it.tag.contains(search, true) }) { server ->
                                             ServerCard(server, selectedServer == server.id) {
                                                 selectedServer = server.id
                                                 prefs.edit().putInt("server_id", server.id).apply()
@@ -229,26 +254,32 @@ private fun HoldRussiaApp() {
                                     Modifier.weight(.92f).fillMaxHeight().padding(vertical = 8.dp),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    val chosen = testServers.first { it.id == selectedServer }
-                                    Text("ВЫБРАННЫЙ СЕРВЕР", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(chosen.title, color = White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                                    Text(chosen.tag, color = AccentLight, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                                    Spacer(Modifier.height(18.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF70C990)))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("СЕРВЕР ДОСТУПЕН", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text("${chosen.online} / ${chosen.capacity} игроков онлайн", color = Muted, fontSize = 12.sp)
-                                    Spacer(Modifier.height(24.dp))
-                                    PrimaryButton("ПОДКЛЮЧИТЬСЯ", Icons.Default.PlayArrow) {
-                                        if (nickname.matches(Regex("[A-Za-z0-9]+_[A-Za-z0-9]+"))) showNotice = true
-                                        else screen = "home"
+                                    val chosen = servers.firstOrNull { it.id == selectedServer } ?: servers.firstOrNull()
+                                    if (chosen != null) {
+                                        Text("ВЫБРАННЫЙ СЕРВЕР", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(chosen.title, color = White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                                        Text(chosen.tag, color = if (chosen.isOnline) AccentLight else Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                                        Spacer(Modifier.height(18.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (chosen.isOnline) Color(0xFF70C990) else Color(0xFFE0787C)))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(if (chosen.isOnline) "СЕРВЕР ДОСТУПЕН" else "СЕРВЕР НЕ В СЕТИ", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text("${chosen.online} / ${chosen.capacity} игроков онлайн", color = Muted, fontSize = 12.sp)
+                                        Spacer(Modifier.height(24.dp))
+                                        PrimaryButton("ПОДКЛЮЧИТЬСЯ", Icons.Default.PlayArrow) {
+                                            if (nickname.matches(Regex("[A-Za-z0-9]+_[A-Za-z0-9]+"))) showNotice = true
+                                            else screen = "home"
+                                        }
+                                    } else {
+                                        Text(if (isLoadingServers) "ЗАГРУЖАЕМ СПИСОК СЕРВЕРОВ…" else "СЕРВЕРЫ НЕ ЗАГРУЖЕНЫ", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(serverLoadError.ifBlank { "Проверь подключение и попробуй позже." }, color = Muted, fontSize = 11.sp)
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    Text("Данные серверов демонстрационные", color = Muted, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                    Text("Информация поступает из тестового API", color = Muted, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                 }
                             }
                         } else {
@@ -259,16 +290,22 @@ private fun HoldRussiaApp() {
                                 }
                                 SearchField(search) { search = it }
                                 Spacer(Modifier.height(10.dp))
-                                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    items(testServers.filter { it.title.contains(search, true) || it.tag.contains(search, true) }) { server ->
-                                        ServerCard(server, selectedServer == server.id) {
-                                            selectedServer = server.id
-                                            prefs.edit().putInt("server_id", server.id).apply()
+                                if (servers.isEmpty()) {
+                                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        Text(if (isLoadingServers) "Загрузка серверов…" else serverLoadError.ifBlank { "Список серверов пока пуст." }, color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                    }
+                                } else {
+                                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        items(servers.filter { it.title.contains(search, true) || it.tag.contains(search, true) }) { server ->
+                                            ServerCard(server, selectedServer == server.id) {
+                                                selectedServer = server.id
+                                                prefs.edit().putInt("server_id", server.id).apply()
+                                            }
                                         }
                                     }
-                                }
-                                PrimaryButton("ПОДКЛЮЧИТЬСЯ", Icons.Default.PlayArrow) {
-                                    if (nickname.matches(Regex("[A-Za-z0-9]+_[A-Za-z0-9]+"))) showNotice = true else screen = "home"
+                                    PrimaryButton("ПОДКЛЮЧИТЬСЯ", Icons.Default.PlayArrow) {
+                                        if (nickname.matches(Regex("[A-Za-z0-9]+_[A-Za-z0-9]+"))) showNotice = true else screen = "home"
+                                    }
                                 }
                             }
                         }
@@ -304,7 +341,7 @@ private fun HoldRussiaApp() {
                             SettingSwitch("Высокое качество", "Качество фоновых изображений", highQuality) {
                                 highQuality = it; prefs.edit().putBoolean("quality", it).apply()
                             }
-                            Text("Версия лаунчера: 0.2.0-test", color = Muted, fontSize = 11.sp)
+                            Text("Версия лаунчера: $appVersion", color = Muted, fontSize = 11.sp)
                             Text("Настройки сохраняются на устройстве.", color = Muted, fontSize = 11.sp)
                         }
                     },
@@ -398,9 +435,9 @@ private fun ServerCard(server: GameServer, selected: Boolean, onClick: () -> Uni
             Text(server.tag, color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF70C990)))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (server.isOnline) Color(0xFF70C990) else Color(0xFFE0787C)))
                 Spacer(Modifier.width(6.dp))
-                Text("${server.online} / ${server.capacity} игроков", color = Muted, fontSize = 9.sp)
+                Text("${server.online} / ${server.capacity} игроков • ${server.tag}", color = Muted, fontSize = 9.sp)
             }
         }
         if (selected) Icon(Icons.Default.Check, null, tint = AccentLight, modifier = Modifier.size(20.dp))
