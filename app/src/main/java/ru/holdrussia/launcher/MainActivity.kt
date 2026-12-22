@@ -98,25 +98,41 @@ private fun HoldRussiaApp() {
             appVersion = config.latestVersion
             maintenanceMode = config.maintenance
             apiMessage = config.message
-            val remoteServers = LauncherApi.getServers()
-            servers = remoteServers.mapIndexed { index, server ->
-                GameServer(
-                    id = server.id.substringAfterLast("-").toIntOrNull() ?: index + 1,
-                    title = server.name,
-                    online = server.online,
-                    capacity = server.capacity,
-                    tag = if (server.status.equals("online", true)) "ОНЛАЙН" else "ОФЛАЙН",
-                    isOnline = server.status.equals("online", true)
-                )
+            if (config.maintenance) {
+                serverLoadError = config.message.ifBlank { "Сейчас ведутся технические работы" }
             }
-            if (servers.none { it.id == selectedServer }) {
-                servers.firstOrNull()?.let { selectedServer = it.id }
-            }
-            if (maintenanceMode) serverLoadError = apiMessage.ifBlank { "Сейчас ведутся технические работы" }
         } catch (error: Exception) {
-            serverLoadError = error.message ?: "Не удалось связаться с тестовым API"
-        } finally {
-            isLoadingServers = false
+            serverLoadError = error.message ?: "Не удалось загрузить конфигурацию API"
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val remoteServers = LauncherApi.getServers()
+                val updatedServers = remoteServers.mapIndexed { index, server ->
+                    GameServer(
+                        id = server.id.substringAfterLast("-").toIntOrNull() ?: index + 1,
+                        title = server.name,
+                        online = server.online,
+                        capacity = server.capacity,
+                        tag = if (server.status.equals("online", true)) "ОНЛАЙН" else "ОФЛАЙН",
+                        isOnline = server.status.equals("online", true)
+                    )
+                }
+                servers = updatedServers
+                if (updatedServers.none { it.id == selectedServer }) {
+                    updatedServers.firstOrNull()?.let { selectedServer = it.id }
+                }
+                if (!maintenanceMode) serverLoadError = ""
+            } catch (error: Exception) {
+                if (servers.isEmpty()) {
+                    serverLoadError = error.message ?: "Не удалось связаться с тестовым API"
+                }
+            } finally {
+                isLoadingServers = false
+            }
+            delay(30_000)
         }
     }
 
